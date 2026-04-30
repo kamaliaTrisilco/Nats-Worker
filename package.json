@@ -1,0 +1,43 @@
+{
+  "name": "nats-worker",
+  "version": "1.0.0",
+  "description": "NATS JetStream Worker for Sabah Pay",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "nodemon src/index.js",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "produce": "node test/produce.js",
+    "produce:callback": "node test/produce.js callback",
+    "produce:cancel": "node test/produce.js cancel",
+    "produce:expire": "node test/produce.js expire",
+    "test:expiry-flow": "node test/flow-expiry.js",
+    "test:idempotency": "node test/test-idempotency.js",
+    "test:retry": "node test/test-retry.js",
+    "stats": "node test/check-stats.js"
+  },
+  "keywords": [
+    "nats",
+    "jetstream",
+    "worker",
+    "payment"
+  ],
+  "author": "Trisilco",
+  "license": "ISC",
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "ioredis": "^5.4.1",
+    "jsonwebtoken": "^9.0.2",
+    "nats": "^2.28.2",
+    "pg": "^8.11.5"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.0",
+    "vitest": "^1.6.0"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

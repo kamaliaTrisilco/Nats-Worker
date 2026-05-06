@@ -53,20 +53,11 @@ export async function startPaymentWorker(nc) {
             // 3. Core Logic
             console.log(`[${txId}] Executing payment logic...`);
 
-            // --- TEST ONLY: Throw error if amount is -1 for retry testing ---
-            // if (data.amount === -1) {
-            //     throw new Error("Simulated Processing Failure");
-            // }
-            // -------------------------------------------------------------
-
-            // // Update Database (Example)
-            // await query(
-            //     "INSERT INTO payments (transaction_id, status, amount, currency, created_at) VALUES ($1, $2, $3, $4, NOW()) ON CONFLICT (transaction_id) DO UPDATE SET status = $2",
-            //     [txId, "PROCESSING", data.amount, data.currency]
-            // );
-
-            // // Success!
-            // await query("UPDATE payments SET status = $1 WHERE transaction_id = $2", ["COMPLETED", txId]);
+            // Update Database to success
+            await query(
+                "UPDATE transactions SET status = $1 WHERE id = $2",
+                ["success", txId]
+            );
 
             msg.ack();
             console.log(`[${txId}] Completed successfully.`);

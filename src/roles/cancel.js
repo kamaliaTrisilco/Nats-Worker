@@ -28,6 +28,8 @@ export async function startCancelWorker(nc) {
                 }
             }
 
+            
+
             console.log(`Handling cancellation for ${txId}`);
             msg.ack();
             console.log(`==== CANCEL ROLE END [${txId}] ====\n`);

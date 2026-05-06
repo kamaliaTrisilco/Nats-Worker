@@ -29,6 +29,9 @@ export async function startCallbackWorker(nc) {
                 }
             }
 
+
+            
+
             console.log(`Processing callback for ${txId}`);
             msg.ack();
             console.log(`==== CALLBACK ROLE END [${txId}] ====\n`);

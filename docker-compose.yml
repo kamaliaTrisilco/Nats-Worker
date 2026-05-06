@@ -4,8 +4,7 @@ services:
   nats:
     image: nats:2.10-alpine
     container_name: sabah-pay-nats
-    environment:
-      - NATS_TOKEN=${NATS_TOKEN:-your-nats-token-here}
+
     command: [ "-c", "/etc/nats/nats.conf" ]
     volumes:
       - nats_data:/data/nats
@@ -23,7 +22,7 @@ services:
   redis:
     image: redis:7-alpine
     container_name: sabah-pay-redis
-    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-your-redis-password}", "--appendonly", "yes"]
+    command: ["redis-server", "--appendonly", "yes"]
     ports:
       - "6379:6379"
     healthcheck:
@@ -39,7 +38,7 @@ services:
     environment:
       - POSTGRES_USER=postgres
       - POSTGRES_PASSWORD=postgres
-      - POSTGRES_DB=sabahpay
+      - POSTGRES_DB=sabah_pay
     ports:
       - "5432:5432"
     healthcheck:
@@ -56,9 +55,8 @@ services:
     environment:
       - APP_ROLE=${APP_ROLE:-ALL}
       - NATS_URL=nats://nats:4222
-      - NATS_TOKEN=${NATS_TOKEN:-your-nats-token-here}
-      - REDIS_URL=redis://:${REDIS_PASSWORD:-your-redis-password}@redis:6379
-      - DATABASE_URL=postgresql://postgres:postgres@db:5432/sabahpay
+      - REDIS_URL=redis://redis:6379
+      - DATABASE_URL=postgresql://postgres:postgres@db:5432/sabah_pay
       - JWT_SECRET=${JWT_SECRET}
     depends_on:
       nats:

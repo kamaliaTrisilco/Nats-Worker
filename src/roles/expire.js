@@ -1,38 +1,43 @@
-import { decode, encode } from "../utils/codec.js";
+import { decode } from "../utils/codec.js";
+import { query } from "../services/db.js";
+import redis from "../services/redis.js";
 
 export async function startExpireWorker(nc) {
     const js = nc.jetstream();
     const stream = process.env.STREAM_NAME || "PAYMENT_STREAM";
     const durable = "expire_worker";
-    
+
     const consumer = await js.consumers.get(stream, durable);
     const messages = await consumer.consume();
 
     console.log("Expire Worker listening...");
 
     for await (const msg of messages) {
+        const data = decode(msg.data);
+        const { transactionId } = data;
+
+        console.log(`\n==== EXPIRE ROLE START [${transactionId}] ====`);
+
         try {
-            const data = decode(msg.data);
-            const txId = data.transactionId;
+            // Fetch userId so we can clear cache (event may not include it)
+            const txResult = await query(
+                `UPDATE transactions SET status = 'EXPIRED', updated_at = NOW()
+                 WHERE id = $1 AND status IN ('PENDING', 'PROCESSING')
+                 RETURNING user_id`,
+                [transactionId]
+            );
+            console.log(`[${transactionId}] Status → EXPIRED`);
 
-            console.log(`\n==== EXPIRE ROLE START [${txId}] ====`);
-            console.log(`[${txId}] Received Expire Payload:`, JSON.stringify(data, null, 2));
-
-            // 🔐 Auth Validation
-            if (data.userToken) {
-                const authResponse = await nc.request("auth.v1.validate", encode({ token: data.userToken }), { timeout: 2000 });
-                const auth = decode(authResponse.data);
-                if (!auth.valid) {
-                    console.error(`[${txId}] Expire Auth failed`);
-                    msg.term();
-                    continue;
-                }
+            const userId = txResult.rows[0]?.user_id;
+            if (userId) {
+                const keys = await redis.keys(`transactions:${userId}:*`);
+                if (keys.length > 0) await redis.del(...keys);
             }
 
-            console.log(`Handling expiry for ${txId}`);
             msg.ack();
-            console.log(`==== EXPIRE ROLE END [${txId}] ====\n`);
+            console.log(`==== EXPIRE ROLE END [${transactionId}] ====\n`);
         } catch (err) {
+            console.error(`[${transactionId}] Error: ${err.message}`);
             msg.nak();
         }
     }

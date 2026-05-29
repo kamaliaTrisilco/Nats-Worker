@@ -1,9 +1,7 @@
-import { connect, JSONCodec } from "nats";
+import { connect } from "nats";
 import dotenv from "dotenv";
 
 dotenv.config();
-
-const jc = JSONCodec();
 
 export async function getNatsConnection() {
     const nc = await connect({
@@ -20,13 +18,12 @@ export async function getNatsConnection() {
 export async function setupJetStream(nc) {
     const jsm = await nc.jetstreamManager();
     const streamName = process.env.STREAM_NAME || "PAYMENT_STREAM";
-    
-    // 1. Ensure Stream exists
+
     const streamConfig = {
         name: streamName,
         subjects: ["payment.>"],
         storage: "file",
-        max_msgs: 10000, // Keep last 10k messages
+        max_msgs: 10000,
         max_age: 7 * 24 * 60 * 60 * 1000 * 1000 * 1000, // 7 days in nanoseconds
     };
 
@@ -35,37 +32,41 @@ export async function setupJetStream(nc) {
         console.log(`Stream ${streamName} created.`);
     } catch (err) {
         await jsm.streams.update(streamName, streamConfig);
-        console.log(`Stream ${streamName} updated.`);
+        console.log(`Stream ${streamName} already exists, config updated.`);
     }
 
-    // 2. Ensure Consumers are FRESH and FILTERED
     const consumers = [
-        { 
-            name: "payment_worker", 
+        {
+            name: "payment_worker",
             filter: "payment.requested",
-            opts: { ack_wait: 30000000000, max_deliver: 5 }
+            opts: { ack_wait: 30_000_000_000, max_deliver: 5 }
         },
         { name: "callback_worker", filter: "payment.callback.received" },
-        { name: "cancel_worker", filter: "payment.cancelled" },
-        { name: "expire_worker", filter: "payment.expired" }
+        { name: "cancel_worker",   filter: "payment.cancelled" },
+        { name: "expire_worker",   filter: "payment.expired" },
+        { name: "refund_worker",   filter: "payment.refund.approved" }
     ];
 
     for (const c of consumers) {
+        const config = {
+            durable_name: c.name,
+            ack_policy: "explicit",
+            filter_subject: c.filter,
+            ...c.opts
+        };
         try {
-            // Delete old consumer to force filter update
-            try { await jsm.consumers.delete(streamName, c.name); } catch (e) {}
-            
-            await jsm.consumers.add(streamName, {
-                durable_name: c.name,
-                ack_policy: "explicit",
-                filter_subject: c.filter,
-                ...c.opts
-            });
-        } catch (err) {
-            console.error(`Error setting up consumer ${c.name}:`, err.message);
+            await jsm.consumers.info(streamName, c.name);
+            console.log(`Consumer ${c.name} already exists.`);
+        } catch (_notFound) {
+            try {
+                await jsm.consumers.add(streamName, config);
+                console.log(`Consumer ${c.name} created.`);
+            } catch (err) {
+                console.error(`Error creating consumer ${c.name}:`, err.message);
+            }
         }
     }
 
-    console.log("Filtered Consumers ensured.");
+    console.log("JetStream consumers ready.");
     return nc.jetstream();
 }

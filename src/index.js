@@ -5,6 +5,7 @@ import { startPaymentWorker } from "./roles/payment.js";
 import { startCallbackWorker } from "./roles/callback.js";
 import { startCancelWorker } from "./roles/cancel.js";
 import { startExpireWorker } from "./roles/expire.js";
+import { startRefundWorker } from "./roles/refund.js";
 
 dotenv.config();
 
@@ -13,7 +14,7 @@ async function init() {
     console.log(`Starting Sabah-Pay NATS Worker [Role: ${role}]`);
 
     const nc = await getNatsConnection();
-    await setupJetStream(nc);
+    if (role.toUpperCase() !== "AUTH") await setupJetStream(nc);
 
     switch (role.toUpperCase()) {
         case "AUTH":
@@ -31,6 +32,9 @@ async function init() {
         case "EXPIRE":
             await startExpireWorker(nc);
             break;
+        case "REFUND":
+            await startRefundWorker(nc);
+            break;
         case "ALL":
             console.log("Running all roles (Development Mode)");
             await Promise.all([
@@ -38,7 +42,8 @@ async function init() {
                 startPaymentWorker(nc),
                 startCallbackWorker(nc),
                 startCancelWorker(nc),
-                startExpireWorker(nc)
+                startExpireWorker(nc),
+                startRefundWorker(nc),
             ]);
             break;
         default:

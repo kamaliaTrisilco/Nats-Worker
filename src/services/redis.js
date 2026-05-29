@@ -1,6 +1,8 @@
 import Redis from "ioredis";
 
-const redis = new Redis(process.env.REDIS_URL || "redis://localhost:6379");
+const redis = new Redis(process.env.REDIS_URL || "redis://localhost:6379", {
+    password: process.env.REDIS_PASSWORD || undefined,
+});
 
 const LOCK_TTL = parseInt(process.env.REDIS_LOCK_TTL_SEC || "30");
 

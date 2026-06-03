@@ -44,7 +44,8 @@ export async function setupJetStream(nc) {
         { name: "callback_worker", filter: "payment.callback.received" },
         { name: "cancel_worker",   filter: "payment.cancelled" },
         { name: "expire_worker",   filter: "payment.expired" },
-        { name: "refund_worker",   filter: "payment.refund.approved" }
+        { name: "failure_worker",  filter: "payment.failed" },
+        { name: "refund_worker",   filter: "payment.refunded" }
     ];
 
     for (const c of consumers) {

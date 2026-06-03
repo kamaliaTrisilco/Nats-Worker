@@ -16,28 +16,48 @@ export async function startRefundWorker(nc) {
         const data = decode(msg.data);
         const { refundId, transactionId, amount, userId, merchantId, currency } = data;
 
-        console.log(`\n==== REFUND ROLE START [${refundId}] ====`);
+        console.log(`\n==== REFUND ROLE START [${refundId || transactionId}] ====`);
 
         try {
             // Process the refund — in production this calls the payment gateway refund API.
             // For now we simulate success immediately.
             await processRefundGateway({ refundId, transactionId, amount, currency });
 
-            // Mark refund as PROCESSED
-            await query(
-                `UPDATE refunds
-                 SET status = 'PROCESSED', processed_at = NOW(), updated_at = NOW()
-                 WHERE id = $1 AND status = 'APPROVED'`,
-                [refundId]
-            );
+            let finalRefundId = refundId;
+            if (!finalRefundId) {
+                // Check if a refund already exists for this transaction
+                const checkRefund = await query(
+                    `SELECT id FROM refunds WHERE transaction_id = $1`,
+                    [transactionId]
+                );
+                if (checkRefund.rowCount > 0) {
+                    finalRefundId = checkRefund.rows[0].id;
+                } else {
+                    const insertRes = await query(
+                        `INSERT INTO refunds (transaction_id, requested_by, amount, reason, status, processed_at)
+                         VALUES ($1, $2, $3, $4, 'PROCESSED', NOW())
+                         RETURNING id`,
+                        [transactionId, userId || null, amount, data.reason || 'Direct Refund']
+                    );
+                    finalRefundId = insertRes.rows[0].id;
+                }
+            } else {
+                // Mark refund as PROCESSED
+                await query(
+                    `UPDATE refunds
+                     SET status = 'PROCESSED', processed_at = NOW(), updated_at = NOW()
+                     WHERE id = $1 AND status = 'APPROVED'`,
+                    [finalRefundId]
+                );
+            }
 
             // Mark the original transaction as REFUNDED
             await query(
                 `UPDATE transactions SET status = 'REFUNDED', updated_at = NOW()
-                 WHERE id = $1 AND status = 'REFUND_PENDING'`,
+                 WHERE id = $1 AND status IN ('REFUND_PENDING', 'SUCCESS')`,
                 [transactionId]
             );
-            console.log(`[${refundId}] Transaction ${transactionId} → REFUNDED`);
+            console.log(`[${finalRefundId}] Transaction ${transactionId} → REFUNDED`);
 
             // Clear Redis cache for this user
             if (userId) {
@@ -47,16 +67,16 @@ export async function startRefundWorker(nc) {
 
             // Notify merchant webhook (best-effort)
             if (merchantId) {
-                sendRefundWebhook({ refundId, transactionId, amount, currency, merchantId })
-                    .catch(err => console.warn(`[${refundId}] Refund webhook failed:`, err.message));
+                sendRefundWebhook({ refundId: finalRefundId, transactionId, amount, currency, merchantId })
+                    .catch(err => console.warn(`[${finalRefundId}] Refund webhook failed:`, err.message));
             }
 
             msg.ack();
-            console.log(`[${refundId}] Refund processed successfully.`);
-            console.log(`==== REFUND ROLE END [${refundId}] ====\n`);
+            console.log(`[${finalRefundId}] Refund processed successfully.`);
+            console.log(`==== REFUND ROLE END [${finalRefundId}] ====\n`);
 
         } catch (err) {
-            console.error(`[${refundId}] Error: ${err.message}`);
+            console.error(`[${refundId || transactionId}] Error: ${err.message}`);
             msg.nak();
         }
     }

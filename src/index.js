@@ -6,7 +6,6 @@ import { startCallbackWorker } from "./roles/callback.js";
 import { startCancelWorker } from "./roles/cancel.js";
 import { startExpireWorker } from "./roles/expire.js";
 import { startRefundWorker } from "./roles/refund.js";
-import { startFailureWorker } from "./roles/failure.js";
 
 dotenv.config();
 
@@ -33,9 +32,6 @@ async function init() {
         case "EXPIRE":
             await startExpireWorker(nc);
             break;
-        case "FAILURE":
-            await startFailureWorker(nc);
-            break;
         case "REFUND":
             await startRefundWorker(nc);
             break;
@@ -47,8 +43,7 @@ async function init() {
                 startCallbackWorker(nc),
                 startCancelWorker(nc),
                 startExpireWorker(nc),
-                startRefundWorker(nc),
-                startFailureWorker(nc)
+                startRefundWorker(nc)
             ]);
             break;
         default:

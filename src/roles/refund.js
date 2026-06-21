@@ -51,6 +51,13 @@ export async function startRefundWorker(nc) {
                 );
             }
 
+            // Append audit event: Refund Successful
+            await query(
+                `INSERT INTO refund_events (refund_id, event_text)
+                 VALUES ($1, $2)`,
+                [finalRefundId, `Order No:${transactionId}, Refund Successful, RM${Number(amount).toFixed(2)}`]
+            );
+
             // Mark the original transaction as REFUNDED
             await query(
                 `UPDATE transactions SET status = 'REFUNDED', updated_at = NOW()

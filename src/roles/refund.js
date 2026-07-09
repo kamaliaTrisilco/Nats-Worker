@@ -1,3 +1,10 @@
+// NOTE (2026-07-09): Dormant. `refund.service.js#approveRefund` no longer publishes
+// "payment.refunded" — refund completion is now a manual admin confirmation
+// (PATCH /refunds/:id/complete or /:id/reject) because no real payment-gateway refund
+// API exists yet; `processRefundGateway` below was always a stub. This consumer is
+// left running (and the `sabahpay-worker-refund` deployment left provisioned) so a
+// real gateway integration can resume publishing to this subject later without any
+// deployment changes — it will simply sit idle receiving nothing until then.
 import { decode } from "../utils/codec.js";
 import { query } from "../services/db.js";
 import redis from "../services/redis.js";
@@ -18,11 +25,29 @@ export async function startRefundWorker(nc) {
 
         console.log(`\n==== REFUND ROLE START [${refundId || transactionId}] ====`);
 
+        let gatewayRefundId = refundId;
         try {
             // Process the refund — in production this calls the payment gateway refund API.
             // For now we simulate success immediately.
             await processRefundGateway({ refundId, transactionId, amount, currency });
+        } catch (gatewayErr) {
+            console.error(`[${refundId || transactionId}] Gateway refund failed: ${gatewayErr.message}`);
+            try {
+                if (!gatewayRefundId) {
+                    const checkRefund = await query(`SELECT id FROM refunds WHERE transaction_id = $1`, [transactionId]);
+                    gatewayRefundId = checkRefund.rows[0]?.id;
+                }
+                if (gatewayRefundId) await markRefundRejected(gatewayRefundId, transactionId, gatewayErr.message);
+            } catch (markErr) {
+                console.error(`[${refundId || transactionId}] Failed to mark refund as REJECTED: ${markErr.message}`);
+            }
+            // Terminal outcome — ack so this message isn't retried forever.
+            msg.ack();
+            console.log(`==== REFUND ROLE END (REJECTED) [${refundId || transactionId}] ====\n`);
+            continue;
+        }
 
+        try {
             let finalRefundId = refundId;
             if (!finalRefundId) {
                 // Check if a refund already exists for this transaction
@@ -93,6 +118,27 @@ export async function startRefundWorker(nc) {
 async function processRefundGateway({ refundId, transactionId, amount, currency }) {
     console.log(`[${refundId}] Simulating gateway refund: ${currency} ${amount} for tx ${transactionId}`);
     await new Promise(r => setTimeout(r, 200)); // simulate network delay
+}
+
+// Marks a refund as REJECTED and reverts the transaction so it isn't stuck in REFUND_PENDING.
+async function markRefundRejected(refundId, transactionId, reason) {
+    await query(
+        `UPDATE refunds
+         SET status = 'REJECTED', review_note = $1, updated_at = NOW()
+         WHERE id = $2 AND status = 'APPROVED'`,
+        [reason || null, refundId]
+    );
+    await query(
+        `INSERT INTO refund_events (refund_id, event_text)
+         VALUES ($1, $2)`,
+        [refundId, `Order No:${transactionId}, Refund Rejected${reason ? `, ${reason}` : ''}`]
+    );
+    await query(
+        `UPDATE transactions SET status = 'SUCCESS', updated_at = NOW()
+         WHERE id = $1 AND status = 'REFUND_PENDING'`,
+        [transactionId]
+    );
+    console.log(`[${refundId}] Refund marked REJECTED for transaction ${transactionId}.`);
 }
 
 async function sendRefundWebhook({ refundId, transactionId, amount, currency, merchantId }) {
